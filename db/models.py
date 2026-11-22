@@ -94,6 +94,7 @@ class Roster(Base):
     status: Mapped[str | None] = mapped_column(String(20))   # 활동/비활동
     memo: Mapped[str | None] = mapped_column(Text)
     pref_pos: Mapped[str | None] = mapped_column(String(50))  # 선호 포지션 CSV (본인 설정, 최대 3)
+    kit: Mapped[str | None] = mapped_column(String(10))  # 선수 사진 유니폼 "summer"/"winter" (본인 설정, NULL=자동)
 
 
 # stats 테이블/모델은 폐기됨: stats는 routers/stats.py에서 matches·mom_vote로 실시간 집계.

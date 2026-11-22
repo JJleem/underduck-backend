@@ -174,3 +174,13 @@ def test_identity_header_accepts_raw_or_pid():
     pid = security.pseudonymize("3812457")
     assert mk("3812457").kakao_id == pid
     assert mk(pid).kakao_id == pid
+
+
+def test_roster_kit_only_accepts_known_values():
+    import pydantic
+    import schemas
+
+    for ok in ("summer", "winter", ""):
+        assert schemas.RosterKitUpdate(name="홍길동", kit=ok).kit == ok
+    with pytest.raises(pydantic.ValidationError):
+        schemas.RosterKitUpdate(name="홍길동", kit="autumn")

@@ -39,6 +39,24 @@ def update_pref_pos(
     return r
 
 
+@router.put("/kit", response_model=schemas.RosterOut)
+def update_kit(
+    body: schemas.RosterKitUpdate,
+    c: Caller = Depends(caller),
+    db: Session = Depends(get_db),
+):
+    # 선수 사진 유니폼 선택. 본인만 — 대상 이름 강제는 pref-pos 와 같다.
+    # (경로 파라미터 /{roster_id} 보다 먼저 선언해야 매칭 충돌이 없다.)
+    name = owned_name(c, db, resolve_name(db, body.name.strip()))
+    r = db.scalars(select(Roster).where(Roster.name == name)).first()
+    if r is None:
+        raise HTTPException(status_code=404, detail="roster not found for name")
+    r.kit = body.kit or None
+    db.commit()
+    db.refresh(r)
+    return r
+
+
 @router.post("", response_model=schemas.RosterOut, status_code=201, dependencies=[Depends(require_admin)])
 def create_roster(body: schemas.RosterCreate, db: Session = Depends(get_db)):
     r = Roster(no=body.no, name=body.name, pos=body.pos, status=body.status)

@@ -204,6 +204,7 @@ class RosterOut(BaseModel):
     status: str | None = None
     memo: str | None = None
     pref_pos: str | None = None
+    kit: str | None = None
 
 
 class RosterCreate(BaseModel):
@@ -222,6 +223,13 @@ class RosterPrefPosUpdate(BaseModel):
     # 신원 헤더(X-Underduck-User)가 오면 백엔드가 세션 사용자로 대상을 강제한다.
     name: Name
     pref_pos: Code  # CSV (최대 3)
+
+
+class RosterKitUpdate(BaseModel):
+    # 선수 사진 유니폼(하계/동계)은 본인만 설정. 대상 강제는 pref-pos 와 같다.
+    # 빈 문자열 = 자동(동계 사진이 있으면 동계).
+    name: Name
+    kit: Literal["summer", "winter", ""]
 
 
 # ── stats (읽기전용) ──
