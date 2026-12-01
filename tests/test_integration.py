@@ -850,3 +850,31 @@ def test_lounge_requires_identity(client):
     ghost = {**H, "X-Underduck-User": "ghost", "X-Underduck-Role": "member"}
     assert client.post("/api/underduck/lounge", headers=ghost, json={
         "category": "chat", "title": "유령", "body": "본문"}).status_code == 400
+
+
+def test_attendance_concurrent_double_submit_keeps_one_row(client, monkeypatch):
+    """더블탭: 두 요청이 동시에 "없음"을 보고 INSERT 해도 행은 하나여야 한다.
+
+    두 번째 요청의 SELECT 가 첫 번째 INSERT 전에 돈 상황을 _find_vote 가 처음 한 번
+    None 을 돌려주는 것으로 재현한다.
+    """
+    import routers.attendance as att
+
+    mid = _make_match(client)
+    body = {"match_id": mid, "kakao_id": "k1", "nickname": "홍길동", "response": "미정"}
+    assert client.post("/api/underduck/attendance", headers=H, json=body).status_code == 200
+
+    real = att._find_vote
+    calls = {"n": 0}
+
+    def stale_first(db, match_id, kakao_id):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else real(db, match_id, kakao_id)
+
+    monkeypatch.setattr(att, "_find_vote", stale_first)
+    r = client.post("/api/underduck/attendance", headers=H, json={**body, "response": "참석"})
+    assert r.status_code == 200, r.text
+
+    rows = client.get(f"/api/underduck/attendance?match_id={mid}", headers=H).json()
+    assert len(rows) == 1 and rows[0]["response"] == "참석"
+    assert client.get(f"/api/underduck/matches/{mid}", headers=H).json()["attendees"] == "홍길동"

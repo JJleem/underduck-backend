@@ -34,7 +34,11 @@ class VoteComment(Base):
 
 
 class AttendanceVote(Base):
+    """출석 투표. (경기, 카카오 계정) 당 1행 — 라우터가 upsert로, DB가 UNIQUE로 이중 보장."""
     __tablename__ = "attendance_vote"
+    __table_args__ = (
+        UniqueConstraint("match_id", "kakao_id", name="uq_attendance_vote_match_kakao"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     match_id: Mapped[int | None] = mapped_column(Integer, index=True)

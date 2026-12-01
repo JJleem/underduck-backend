@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import schemas
@@ -33,25 +34,26 @@ def upsert_attendance(
 ):
     # (match_id, kakao_id) 기준 upsert. 신원 헤더가 오면 남의 응답을 못 바꾸도록 강제.
     kakao_id = effective_kakao_id(c, body.kakao_id)
-    row = db.scalar(
-        select(AttendanceVote).where(
-            AttendanceVote.match_id == body.match_id,
-            AttendanceVote.kakao_id == kakao_id,
-        )
-    )
+    nickname = resolve_name(db, body.nickname.strip())
+    row = _find_vote(db, body.match_id, kakao_id)
     if row is None:
-        row = AttendanceVote(match_id=body.match_id, kakao_id=kakao_id)
-        db.add(row)
-        changed = True
+        # 같은 사람 요청 두 개가 동시에 오면(더블탭) 둘 다 "없음"을 보고 INSERT 한다.
+        # uq_attendance_vote_match_kakao 가 두 번째를 막으면 먼저 들어간 행을 갱신한다.
+        try:
+            with db.begin_nested():
+                row = AttendanceVote(
+                    match_id=body.match_id,
+                    kakao_id=kakao_id,
+                    nickname=nickname,
+                    response=body.response,
+                    timestamp=datetime.now(timezone.utc),
+                )
+                db.add(row)
+        except IntegrityError:
+            row = _find_vote(db, body.match_id, kakao_id)
+            _apply_vote(row, nickname, body.response)
     else:
-        changed = row.response != body.response
-    row.nickname = resolve_name(db, body.nickname.strip())
-    row.response = body.response
-    # timestamp 는 **응답이 실제로 바뀔 때만** 갱신한다.
-    # 화면은 이 값으로 명단을 정렬하는데(참석 누른 순서), 같은 항목을 다시 눌렀다고
-    # 시각이 밀리면 이미 손 든 사람이 맨 뒤로 간다.
-    if changed:
-        row.timestamp = datetime.now(timezone.utc)
+        _apply_vote(row, nickname, body.response)
 
     # 투표 변경 시 matches.attendees(엔트리) 실시간 반영
     _sync_attendees(body.match_id, db)
@@ -59,6 +61,25 @@ def upsert_attendance(
     db.commit()
     db.refresh(row)
     return row
+
+
+def _find_vote(db: Session, match_id: int, kakao_id: str):
+    return db.scalar(
+        select(AttendanceVote).where(
+            AttendanceVote.match_id == match_id,
+            AttendanceVote.kakao_id == kakao_id,
+        )
+    )
+
+
+def _apply_vote(row: AttendanceVote, nickname: str, response: str):
+    # timestamp 는 **응답이 실제로 바뀔 때만** 갱신한다.
+    # 화면은 이 값으로 명단을 정렬하는데(참석 누른 순서), 같은 항목을 다시 눌렀다고
+    # 시각이 밀리면 이미 손 든 사람이 맨 뒤로 간다.
+    if row.response != response:
+        row.timestamp = datetime.now(timezone.utc)
+    row.nickname = nickname
+    row.response = response
 
 
 def _sync_attendees(match_id: int, db: Session):
