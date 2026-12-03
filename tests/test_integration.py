@@ -878,3 +878,63 @@ def test_attendance_concurrent_double_submit_keeps_one_row(client, monkeypatch):
     rows = client.get(f"/api/underduck/attendance?match_id={mid}", headers=H).json()
     assert len(rows) == 1 and rows[0]["response"] == "참석"
     assert client.get(f"/api/underduck/matches/{mid}", headers=H).json()["attendees"] == "홍길동"
+
+
+def test_lineup_notice_goes_once_to_attending_phones(client):
+    """4쿼터가 다 차면 한 번만, '참석' 투표자 폰에만 보낸다."""
+    mid = _make_match(client)  # result 기본값 "예정"
+
+    def push(user, endpoint):
+        client.post("/api/underduck/push", json={
+            "endpoint": endpoint, "p256dh": "k", "auth": "a"},
+            headers={**H, "X-Underduck-User": user, "X-Underduck-Role": "member"})
+
+    def vote(user, response):
+        client.post("/api/underduck/attendance", json={
+            "match_id": mid, "kakao_id": "", "nickname": user, "response": response},
+            headers={**H, "X-Underduck-User": user, "X-Underduck-Role": "member"})
+
+    push("in-1", "https://push.example/in-1")
+    push("out-1", "https://push.example/out-1")
+    client.post("/api/underduck/push", headers=H, json={   # 주인을 모르는 옛 구독
+        "endpoint": "https://push.example/anon", "p256dh": "k", "auth": "a"})
+    vote("in-1", "참석")
+    vote("out-1", "불참")
+
+    def lineup(q):
+        client.put("/api/underduck/lineup", headers=H, json={
+            "match_id": mid, "quarter": q, "formation": "4-4-2",
+            "players": ["p%d" % i for i in range(11)], "subs": [], "substitutions": []})
+
+    def claim():
+        return client.post(f"/api/underduck/lineup/{mid}/notify-claim", headers=H).json()
+
+    for q in ("1Q", "2Q", "3Q"):
+        lineup(q)
+    assert claim() == {"claimed": False, "reason": "incomplete", "subscriptions": []}
+
+    lineup("4Q")
+    first = claim()
+    assert first["claimed"] is True
+    assert [s["endpoint"] for s in first["subscriptions"]] == ["https://push.example/in-1"]
+
+    # 이후 수정해도 다시 보내지 않는다.
+    lineup("4Q")
+    assert claim()["claimed"] is False
+
+
+def test_lineup_notice_skips_finished_matches(client):
+    mid = _make_match(client)
+    client.patch(f"/api/underduck/matches/{mid}", headers=H, json={"result": "패"})
+    for q in ("1Q", "2Q", "3Q", "4Q"):
+        client.put("/api/underduck/lineup", headers=H, json={
+            "match_id": mid, "quarter": q, "formation": "4-4-2",
+            "players": ["p%d" % i for i in range(11)], "subs": [], "substitutions": []})
+    assert client.post(f"/api/underduck/lineup/{mid}/notify-claim", headers=H).json()["claimed"] is False
+
+
+def test_lineup_notice_is_admin_only(client):
+    mid = _make_match(client)
+    r = client.post(f"/api/underduck/lineup/{mid}/notify-claim",
+                    headers={**H, "X-Underduck-User": "m", "X-Underduck-Role": "member"})
+    assert r.status_code == 403

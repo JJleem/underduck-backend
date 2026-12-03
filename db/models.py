@@ -64,6 +64,9 @@ class PushSubscription(Base):
     endpoint: Mapped[str] = mapped_column(Text, unique=True)
     p256dh: Mapped[str | None] = mapped_column(Text)
     auth: Mapped[str | None] = mapped_column(Text)
+    # 이 폰의 주인(가명 kakao_id). 참석자에게만 보내는 알림(라인업)에 쓴다.
+    # 예전 구독은 비어 있다가, 앱을 열 때 다시 등록되면서 채워진다.
+    kakao_id: Mapped[str | None] = mapped_column(String(64), index=True)
 
 
 class Match(Base):
@@ -86,6 +89,8 @@ class Match(Base):
     photos: Mapped[str | None] = mapped_column(Text)       # CSV (Cloudinary URL, 최대 5)
     weather: Mapped[str | None] = mapped_column(String(100))  # "28°C,맑음,01d,10"
     attendance_status: Mapped[str | None] = mapped_column(String(20))
+    # 참석자에게 "라인업 나왔어요" 알림을 보낸 시각. 경기당 한 번만 보낸다.
+    lineup_notified_at: Mapped[object | None] = mapped_column(DateTime(timezone=True))
 
 
 class Roster(Base):
