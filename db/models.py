@@ -69,6 +69,26 @@ class PushSubscription(Base):
     kakao_id: Mapped[str | None] = mapped_column(String(64), index=True)
 
 
+class VisitLog(Base):
+    """앱 방문 기록 — 화면을 열 때마다 한 줄. 운영자가 DB 에서 직접 보는 용도(화면 없음).
+
+    사랑방 화면은 기록하지 않는다(프론트에서 거른다). 들어간 시각과 글 작성 시각을
+    맞춰 보면 익명 글쓴이가 드러날 수 있어서다.
+    """
+    __tablename__ = "visit_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kakao_id: Mapped[str] = mapped_column(String(64), index=True)
+    at: Mapped[object] = mapped_column(DateTime(timezone=True), index=True)
+    # open = 앱을 새로 띄움 · view = 앱 안에서 화면 이동 · resume = 백그라운드에서 돌아옴
+    kind: Mapped[str] = mapped_column(String(16))
+    path: Mapped[str] = mapped_column(String(300))
+    # 홈 화면 앱(standalone)인지 브라우저인지
+    standalone: Mapped[bool | None] = mapped_column(Boolean)
+    # 알림 권한: granted · denied · default · unsupported
+    push: Mapped[str | None] = mapped_column(String(16))
+
+
 class Match(Base):
     __tablename__ = "matches"
 

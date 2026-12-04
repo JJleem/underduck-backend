@@ -194,6 +194,14 @@ class PushDelete(BaseModel):
     endpoint: Url
 
 
+# ── visits ──
+class VisitCreate(BaseModel):
+    kind: Literal["open", "view", "resume"]
+    path: str = Field(min_length=1, max_length=300)
+    standalone: bool | None = None
+    push: Literal["granted", "denied", "default", "unsupported"] | None = None
+
+
 # ── roster ──
 class RosterOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)

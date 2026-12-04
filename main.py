@@ -24,6 +24,7 @@ from routers import (
     roster,
     stats,
     users,
+    visits,
     vote_comment,
 )
 
@@ -58,3 +59,4 @@ app.include_router(media.router)
 app.include_router(name_alias.router)
 app.include_router(board.router)
 app.include_router(lounge.router)
+app.include_router(visits.router)

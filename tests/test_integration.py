@@ -938,3 +938,23 @@ def test_lineup_notice_is_admin_only(client):
     r = client.post(f"/api/underduck/lineup/{mid}/notify-claim",
                     headers={**H, "X-Underduck-User": "m", "X-Underduck-Role": "member"})
     assert r.status_code == 403
+
+
+def test_visit_log_records_only_identified_callers(client):
+    from db.models import VisitLog
+
+    body = {"kind": "open", "path": "/", "standalone": True, "push": "granted"}
+    assert client.post("/api/underduck/visits", headers=H, json=body).status_code == 204
+    r = client.post("/api/underduck/visits",
+                    headers={**H, "X-Underduck-User": "u1", "X-Underduck-Role": "member"}, json=body)
+    assert r.status_code == 204
+    assert client.post("/api/underduck/visits", json=body).status_code in (401, 429)
+    bad = client.post("/api/underduck/visits",
+                      headers={**H, "X-Underduck-User": "u1"}, json={**body, "kind": "x"})
+    assert bad.status_code == 422
+
+    db = app.dependency_overrides[get_db]()
+    rows = db.query(VisitLog).all()
+    assert len(rows) == 1  # 신원 없는 요청은 버린다
+    assert rows[0].kakao_id != "u1"  # 가명으로 저장
+    assert (rows[0].kind, rows[0].path, rows[0].standalone, rows[0].push) == ("open", "/", True, "granted")
