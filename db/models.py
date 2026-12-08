@@ -69,6 +69,19 @@ class PushSubscription(Base):
     kakao_id: Mapped[str | None] = mapped_column(String(64), index=True)
 
 
+class VideoMark(Base):
+    """경기 영상의 골 장면 표시. 보던 사람이 "골!" 을 누르면 그 시각이 남고, 다음 사람은 바로 건너뛴다."""
+    __tablename__ = "video_mark"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    match_id: Mapped[int] = mapped_column(Integer, index=True)
+    video_id: Mapped[str] = mapped_column(String(20))   # 유튜브 11자리 id
+    at_sec: Mapped[int] = mapped_column(Integer)         # 영상 안의 초
+    scorer: Mapped[str | None] = mapped_column(String(50))  # 득점자(모르면 비움)
+    kakao_id: Mapped[str | None] = mapped_column(String(64))  # 남긴 사람(삭제 권한)
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True))
+
+
 class VisitLog(Base):
     """앱 방문 기록 — 화면을 열 때마다 한 줄. 운영자가 DB 에서 직접 보는 용도(화면 없음).
 

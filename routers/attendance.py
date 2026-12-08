@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 import schemas
 from db.connection import get_db
-from db.models import AttendanceVote, Match
+from db.models import AttendanceVote, Match, PushSubscription
 from deps import Caller, caller, effective_kakao_id, require_admin, require_underduck
 from naming import resolve_name
 
@@ -115,6 +115,29 @@ def finalize_attendance(match_id: int, db: Session = Depends(get_db)):
     m.attendance_status = "마감"
     db.commit()
     return {"attendees": attendees}
+
+
+@router.get("/{match_id}/reminder-targets", dependencies=[Depends(require_admin)])
+def reminder_targets(match_id: int, db: Session = Depends(get_db)):
+    """투표 리마인드를 받을 구독 — 아직 안 정한 사람(미투표 · 미정)의 폰.
+
+    주인을 모르는 구독(배포 뒤 앱을 안 연 폰)도 포함한다. 앱을 오래 안 연 사람일수록
+    투표를 안 했을 가능성이 크고, 리마인드가 제일 필요한 사람이다.
+    실제 발송(web-push)은 VAPID 키가 있는 프론트가 한다.
+    """
+    decided = select(AttendanceVote.kakao_id).where(
+        AttendanceVote.match_id == match_id,
+        AttendanceVote.kakao_id.is_not(None),
+        AttendanceVote.response.in_(("참석", "불참")),
+    )
+    subs = db.scalars(
+        select(PushSubscription).where(
+            PushSubscription.kakao_id.is_(None) | PushSubscription.kakao_id.not_in(decided)
+        )
+    ).all()
+    return {
+        "subscriptions": [{"endpoint": s.endpoint, "p256dh": s.p256dh, "auth": s.auth} for s in subs],
+    }
 
 
 @router.patch("/{match_id}/status", dependencies=[Depends(require_admin)])

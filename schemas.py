@@ -194,6 +194,23 @@ class PushDelete(BaseModel):
     endpoint: Url
 
 
+# ── video marks ──
+class VideoMarkCreate(BaseModel):
+    match_id: int = Field(ge=0)
+    video_id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
+    at_sec: int = Field(ge=0, le=6 * 3600)
+    scorer: str | None = Field(default=None, max_length=50)
+
+
+class VideoMarkOut(BaseModel):
+    id: int
+    match_id: int
+    video_id: str
+    at_sec: int
+    scorer: str | None = None
+    mine: bool = False
+
+
 # ── visits ──
 class VisitCreate(BaseModel):
     kind: Literal["open", "view", "resume"]

@@ -958,3 +958,60 @@ def test_visit_log_records_only_identified_callers(client):
     assert len(rows) == 1  # 신원 없는 요청은 버린다
     assert rows[0].kakao_id != "u1"  # 가명으로 저장
     assert (rows[0].kind, rows[0].path, rows[0].standalone, rows[0].push) == ("open", "/", True, "granted")
+
+
+def test_vote_reminder_targets_only_undecided_phones(client):
+    """리마인드는 미투표·미정·주인 모르는 폰에만. 참석·불참으로 정한 사람은 뺀다."""
+    mid = _make_match(client)
+
+    def push(user, endpoint):
+        client.post("/api/underduck/push", json={
+            "endpoint": endpoint, "p256dh": "k", "auth": "a"},
+            headers={**H, "X-Underduck-User": user, "X-Underduck-Role": "member"})
+
+    def vote(user, response):
+        client.post("/api/underduck/attendance", json={
+            "match_id": mid, "kakao_id": "", "nickname": user, "response": response},
+            headers={**H, "X-Underduck-User": user, "X-Underduck-Role": "member"})
+
+    for u in ("in", "out", "maybe", "none"):
+        push(u, f"https://push.example/{u}")
+    client.post("/api/underduck/push", headers=H, json={
+        "endpoint": "https://push.example/anon", "p256dh": "k", "auth": "a"})
+    vote("in", "참석")
+    vote("out", "불참")
+    vote("maybe", "미정")
+
+    r = client.get(f"/api/underduck/attendance/{mid}/reminder-targets", headers=H)
+    got = sorted(s["endpoint"].rsplit("/", 1)[1] for s in r.json()["subscriptions"])
+    assert got == ["anon", "maybe", "none"]
+
+    r = client.get(f"/api/underduck/attendance/{mid}/reminder-targets",
+                   headers={**H, "X-Underduck-User": "m", "X-Underduck-Role": "member"})
+    assert r.status_code == 403
+
+
+def test_video_marks_add_dedupe_and_owner_delete(client):
+    me = {**H, "X-Underduck-User": "me", "X-Underduck-Role": "member"}
+    other = {**H, "X-Underduck-User": "other", "X-Underduck-Role": "member"}
+    vid = "-b2HqpkEYZ0"
+
+    a = client.post("/api/underduck/video-marks", headers=me,
+                    json={"match_id": 41, "video_id": vid, "at_sec": 700}).json()
+    assert a["mine"] is True and a["scorer"] is None
+    # 거의 같은 시각(±5초)은 새로 만들지 않고, 비어 있던 득점자만 채운다.
+    b = client.post("/api/underduck/video-marks", headers=other,
+                    json={"match_id": 41, "video_id": vid, "at_sec": 703, "scorer": "김한별"}).json()
+    assert b["id"] == a["id"] and b["scorer"] == "김한별" and b["mine"] is False
+    client.post("/api/underduck/video-marks", headers=me,
+                json={"match_id": 41, "video_id": vid, "at_sec": 100})
+
+    listed = client.get("/api/underduck/video-marks?match_id=41", headers=me).json()
+    assert [m["at_sec"] for m in listed] == [100, 700]
+    assert "kakao_id" not in listed[0]
+
+    assert client.delete(f"/api/underduck/video-marks/{a['id']}", headers=other).status_code == 403
+    assert client.delete(f"/api/underduck/video-marks/{a['id']}", headers=me).status_code == 204
+    bad = client.post("/api/underduck/video-marks", headers=me,
+                      json={"match_id": 41, "video_id": "not-valid", "at_sec": 1})
+    assert bad.status_code == 422
